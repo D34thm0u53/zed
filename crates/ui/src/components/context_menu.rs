@@ -1,14 +1,16 @@
 use crate::{
-    ButtonCommon, ButtonStyle, IconButtonShape, KeyBinding, List, ListItem, ListItemSpacing,
-    ListSeparator, ListSubHeader, Tooltip,
+    ButtonCommon, ButtonStyle, DocumentationAside, DocumentationAsideGeometry, DocumentationSide,
+    IconButtonShape, KeyBinding, List, ListItem, ListItemSpacing, ListSeparator, ListSubHeader,
+    Tooltip, bounds_tracker,
     prelude::*,
+    render_with_documentation_aside,
     utils::{RetainedFocusExt as _, WithRemSize},
 };
 use gpui::{
     Action, Anchor, AnchoredPositionMode, AnyElement, AnyView, App, Bounds, DismissEvent, Entity,
     EventEmitter, FocusHandle, Focusable, HoverListenerMode, KeyContext, MouseButton,
     MouseDownEvent, MouseUpEvent, Pixels, Point, Role, Size, Subscription, TaskExt, WeakEntity,
-    anchored, canvas, deferred, point, prelude::*, px, relative,
+    anchored, deferred, point, prelude::*, px, relative,
 };
 use gpui_util::ResultExt as _;
 use menu::{SelectChild, SelectFirst, SelectLast, SelectNext, SelectParent, SelectPrevious};
@@ -299,7 +301,7 @@ pub struct ContextMenu {
     // when the parent is dismissed without first closing its submenu.
     main_menu: Option<WeakEntity<ContextMenu>>,
     main_menu_observed_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    // Docs aide-related fields
+    // Documentation aside-related fields
     documentation_aside: Option<(usize, DocumentationAside)>,
     aside_trigger_bounds: Rc<RefCell<HashMap<usize, Bounds<Pixels>>>>,
     // Submenu-related fields
@@ -317,24 +319,6 @@ pub struct ContextMenu {
     /// re-selects the first item before the next on_hover(true) clears it.
     /// Always true when accessibility support is disabled.
     suppress_focus_selection: bool,
-}
-
-#[derive(Copy, Clone, PartialEq, Eq)]
-pub enum DocumentationSide {
-    Left,
-    Right,
-}
-
-#[derive(Clone)]
-pub struct DocumentationAside {
-    pub side: DocumentationSide,
-    pub render: Rc<dyn Fn(&mut App) -> AnyElement>,
-}
-
-impl DocumentationAside {
-    pub fn new(side: DocumentationSide, render: Rc<dyn Fn(&mut App) -> AnyElement>) -> Self {
-        Self { side, render }
-    }
 }
 
 impl Focusable for ContextMenu {
@@ -1603,21 +1587,9 @@ impl ContextMenu {
                         }))
                     })
                     .when(documentation_aside.is_some(), |this| {
-                        this.child(
-                            canvas(
-                                {
-                                    let aside_trigger_bounds = aside_trigger_bounds.clone();
-                                    move |bounds, _window, _cx| {
-                                        aside_trigger_bounds.borrow_mut().insert(ix, bounds);
-                                    }
-                                },
-                                |_bounds, _state, _window, _cx| {},
-                            )
-                            .size_full()
-                            .absolute()
-                            .top_0()
-                            .left_0(),
-                        )
+                        this.child(bounds_tracker(move |bounds| {
+                            aside_trigger_bounds.borrow_mut().insert(ix, bounds);
+                        }))
                     })
                     .child(
                         ListItem::new(ix)
@@ -1754,21 +1726,12 @@ impl ContextMenu {
                     }
                 }
             }))
-            .child(
-                canvas(
-                    {
-                        let trigger_bounds = self.submenu_trigger_bounds.clone();
-                        move |bounds, _window, _cx| {
-                            trigger_bounds.borrow_mut().insert(ix, bounds);
-                        }
-                    },
-                    |_bounds, _state, _window, _cx| {},
-                )
-                .size_full()
-                .absolute()
-                .top_0()
-                .left_0(),
-            )
+            .child({
+                let trigger_bounds = self.submenu_trigger_bounds.clone();
+                bounds_tracker(move |bounds| {
+                    trigger_bounds.borrow_mut().insert(ix, bounds);
+                })
+            })
             .child(
                 ListItem::new(ix)
                     .inset(true)
@@ -1863,18 +1826,7 @@ impl ContextMenu {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let bounds_cell = self.submenu_bounds.clone();
-        let canvas = canvas(
-            {
-                move |bounds, _window, _cx| {
-                    bounds_cell.set(Some(bounds));
-                }
-            },
-            |_bounds, _state, _window, _cx| {},
-        )
-        .size_full()
-        .absolute()
-        .top_0()
-        .left_0();
+        let bounds_measure = bounds_tracker(move |bounds| bounds_cell.set(Some(bounds)));
 
         // Anchored uses its own layout origin; this zero-sized child pins that
         // origin to the trigger's top-left instead of below the row's contents.
@@ -1898,7 +1850,7 @@ impl ContextMenu {
                                 }
                             }))
                             .occlude()
-                            .child(canvas)
+                            .child(bounds_measure)
                             .child(submenu),
                     ),
             )
@@ -2042,21 +1994,9 @@ impl ContextMenu {
                     }))
             })
             .when(documentation_aside.is_some(), |this| {
-                this.child(
-                    canvas(
-                        {
-                            let aside_trigger_bounds = aside_trigger_bounds.clone();
-                            move |bounds, _window, _cx| {
-                                aside_trigger_bounds.borrow_mut().insert(ix, bounds);
-                            }
-                        },
-                        |_bounds, _state, _window, _cx| {},
-                    )
-                    .size_full()
-                    .absolute()
-                    .top_0()
-                    .left_0(),
-                )
+                this.child(bounds_tracker(move |bounds| {
+                    aside_trigger_bounds.borrow_mut().insert(ix, bounds);
+                }))
             })
             .child(
                 ListItem::new(ix)
@@ -2358,9 +2298,6 @@ impl Render for ContextMenu {
         // style (e.g. the editor with a custom `buffer_line_height`), so always
         // apply the default line height to render the same everywhere.
         let line_height = relative(BufferLineHeight::Comfortable.value());
-        let window_size = window.viewport_size();
-        let rem_size = window.rem_size();
-        let is_wide_window = window_size.width / rem_size > rems_from_px(800_f32).0;
 
         let focus_submenu = match &self.submenu_state {
             SubmenuState::Open(open_submenu)
@@ -2375,35 +2312,8 @@ impl Render for ContextMenu {
             _ => None,
         };
 
-        let aside = self.documentation_aside.clone();
-        let render_aside = |aside: DocumentationAside, cx: &mut Context<Self>| {
-            WithRemSize::new(ui_font_size)
-                .occlude()
-                .font_family(ui_font_family.clone())
-                .line_height(line_height)
-                .elevation_2(cx)
-                .w_full()
-                .p_2()
-                .overflow_hidden()
-                .when(is_wide_window, |this| this.max_w_96())
-                .when(!is_wide_window, |this| this.max_w_48())
-                .child((aside.render)(cx))
-        };
-
         let render_menu = |cx: &mut Context<Self>, window: &mut Window| {
             let bounds_cell = self.main_menu_observed_bounds.clone();
-            let menu_bounds_measure = canvas(
-                {
-                    move |bounds, _window, _cx| {
-                        bounds_cell.set(Some(bounds));
-                    }
-                },
-                |_bounds, _state, _window, _cx| {},
-            )
-            .size_full()
-            .absolute()
-            .top_0()
-            .left_0();
 
             WithRemSize::new(ui_font_size)
                 .occlude()
@@ -2413,13 +2323,17 @@ impl Render for ContextMenu {
                 .flex()
                 .flex_row()
                 .flex_shrink_0()
+                .child(bounds_tracker(move |bounds| bounds_cell.set(Some(bounds))))
                 .child(
                     v_flex()
                         .id("context-menu")
+                        .debug_selector({
+                            let depth = self.submenu_depth;
+                            move || format!("context-menu-depth-{depth}")
+                        })
                         .role(Role::Menu)
                         .max_h(vh(0.75, window))
                         .flex_shrink_0()
-                        .child(menu_bounds_measure)
                         .when_some(self.fixed_width, |this, width| {
                             this.w(width).overflow_x_hidden()
                         })
@@ -2538,62 +2452,51 @@ impl Render for ContextMenu {
             .clone()
             .filter(|_| !isolate_parent_key_context);
 
-        if is_wide_window {
-            let menu_bounds = self.main_menu_observed_bounds.get();
-            let trigger_bounds = self
-                .documentation_aside
-                .as_ref()
-                .and_then(|(ix, _)| self.aside_trigger_bounds.borrow().get(ix).copied());
+        // Bounds are recorded while painting, so this frame reads the last
+        // frame's and starts afresh. Entries that are no longer painted (e.g.
+        // scrolled out of view) then drop out instead of going stale.
+        let aside_trigger_bounds = std::mem::take(&mut *self.aside_trigger_bounds.borrow_mut());
+        let parent_menu_bounds = self
+            .main_menu
+            .as_ref()
+            .and_then(WeakEntity::upgrade)
+            .and_then(|parent| parent.read(cx).main_menu_observed_bounds.get());
+        let aside = self.documentation_aside.clone();
+        let geometry = aside
+            .as_ref()
+            .and_then(|(ix, _)| aside_trigger_bounds.get(ix).copied())
+            .zip(self.main_menu_observed_bounds.get())
+            .map(|(item_bounds, menu_bounds)| {
+                DocumentationAsideGeometry::new(
+                    menu_bounds,
+                    item_bounds,
+                    parent_menu_bounds,
+                    window,
+                )
+            });
+        let menu = render_menu(cx, window);
 
-            let trigger_position = match (menu_bounds, trigger_bounds) {
-                (Some(menu_bounds), Some(trigger_bounds)) => {
-                    let relative_top = trigger_bounds.origin.y - menu_bounds.origin.y;
-                    let height = trigger_bounds.size.height;
-                    Some((relative_top, height))
-                }
-                _ => None,
-            };
-
-            div()
-                .when_some(parent_key_context, |this, context| {
-                    this.key_context(context)
-                })
-                .relative()
-                .child(render_menu(cx, window))
-                // Only render the aside once we have trigger bounds to avoid flicker.
-                .when_some(trigger_position, |this, (top, height)| {
-                    this.children(aside.map(|(_, aside)| {
-                        h_flex()
-                            .absolute()
-                            .when(aside.side == DocumentationSide::Left, |el| {
-                                el.right_full().mr_1()
-                            })
-                            .when(aside.side == DocumentationSide::Right, |el| {
-                                el.left_full().ml_1()
-                            })
-                            .top(top)
-                            .h(height)
-                            .child(render_aside(aside, cx))
-                    }))
-                })
-        } else {
-            v_flex()
-                .when_some(parent_key_context, |this, context| {
-                    this.key_context(context)
-                })
-                .w_full()
-                .relative()
-                .gap_1()
-                .justify_end()
-                .children(aside.map(|(_, aside)| render_aside(aside, cx)))
-                .child(render_menu(cx, window))
-        }
+        render_with_documentation_aside(
+            menu,
+            aside.as_ref().map(|(_, aside)| aside),
+            geometry,
+            ui_font_size,
+            |aside_box| {
+                aside_box
+                    .font_family(ui_font_family.clone())
+                    .line_height(line_height)
+            },
+            cx,
+        )
+        .when_some(parent_key_context, |this, context| {
+            this.key_context(context)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Modifiers, TestAppContext, VisualTestContext, size};
+    use gpui::{Modifiers, TestAppContext, VisualTestContext, canvas, size};
 
     use super::*;
 
