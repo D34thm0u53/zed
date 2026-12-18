@@ -46,9 +46,6 @@ use collections::{HashMap, HashSet, VecDeque};
 use settings::{CompletionDetailAlignment, CompletionMenuItemKind, Settings, SnippetSortOrder};
 
 pub const MENU_GAP: Pixels = px(4.);
-pub const MENU_ASIDE_X_PADDING: Pixels = px(16.);
-pub const MENU_ASIDE_MIN_WIDTH: Pixels = px(260.);
-pub const MENU_ASIDE_MAX_WIDTH: Pixels = px(500.);
 pub const COMPLETION_MENU_MIN_WIDTH: Pixels = px(280.);
 pub const COMPLETION_MENU_MAX_WIDTH: Pixels = px(540.);
 pub const CODE_ACTION_MENU_MIN_WIDTH: Pixels = px(220.);
@@ -1320,7 +1317,7 @@ impl CompletionsMenu {
                 .child(
                     multiline_docs
                         .id("multiline_docs")
-                        .px(MENU_ASIDE_X_PADDING / 2.)
+                        .px(rems(ui::COMPLETION_ASIDE_X_PADDING.0 / 2.))
                         .max_w(max_size.width)
                         .max_h(max_size.height)
                         .overflow_y_scroll()
@@ -2318,7 +2315,7 @@ impl CodeActionsMenu {
                     div()
                         .child(label)
                         .id("code_actions_menu_extended")
-                        .px(MENU_ASIDE_X_PADDING / 2.)
+                        .px(rems(ui::COMPLETION_ASIDE_X_PADDING.0 / 2.))
                         .max_w(max_size.width)
                         .max_h(max_size.height)
                         .occlude(),

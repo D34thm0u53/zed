@@ -15,7 +15,7 @@ use crate::{
     HoveredCursor, InlayHintRefreshReason, LineDown, LineHighlight, LineUp, MAX_LINE_LEN,
     MINIMAP_FONT_SIZE, PageDown, PageUp, Point, RowExt, RowRangeExt, Selection, SelectionDragState,
     SizingBehavior, SoftWrap, ToPoint,
-    code_context_menus::{CodeActionsMenu, MENU_ASIDE_MAX_WIDTH, MENU_ASIDE_MIN_WIDTH, MENU_GAP},
+    code_context_menus::{CodeActionsMenu, MENU_GAP},
     column_pixels,
     cursor_animation::{CursorViewport, LogicalCursorPosition, animated_corners_overlap_target},
     display_map::{
@@ -4336,14 +4336,14 @@ impl EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Bounds<Pixels>> {
+        let ui_font_size = theme_settings::ThemeSettings::get_global(cx).ui_font_size(cx);
+        let aside_min_width = ui::COMPLETION_ASIDE_MIN_WIDTH.to_pixels(ui_font_size);
+        let aside_max_width = ui::COMPLETION_ASIDE_MAX_WIDTH.to_pixels(ui_font_size);
         let available_within_viewport = target_bounds.space_within(&viewport_bounds);
-        let positioned_aside = if available_within_viewport.right >= MENU_ASIDE_MIN_WIDTH
+        let positioned_aside = if available_within_viewport.right >= aside_min_width
             && !must_place_above_or_below
         {
-            let max_width = cmp::min(
-                available_within_viewport.right - px(1.),
-                MENU_ASIDE_MAX_WIDTH,
-            );
+            let max_width = cmp::min(available_within_viewport.right - px(1.), aside_max_width);
             let mut aside = self.render_context_menu_aside(
                 size(max_width, max_height - POPOVER_Y_PADDING),
                 window,
@@ -4357,7 +4357,7 @@ impl EditorElement {
                 // TODO(mgsloan): Once the menu is bounded by viewport width the bound on viewport
                 // won't be needed here.
                 cmp::min(
-                    cmp::max(menu_bounds.size.width - px(2.), MENU_ASIDE_MIN_WIDTH),
+                    cmp::max(menu_bounds.size.width - px(2.), aside_min_width),
                     viewport_bounds.right(),
                 ),
                 cmp::min(
@@ -4395,7 +4395,7 @@ impl EditorElement {
 
             // Prefer choosing a direction using max sizes rather than actual size for stability.
             let available_within_text = max_target_bounds.space_within(&text_hitbox.bounds);
-            let wanted = size(MENU_ASIDE_MAX_WIDTH, max_height);
+            let wanted = size(aside_max_width, max_height);
             let aside_position = fit_within(available_within_text, wanted)
                 // Fallback: fit max size in window.
                 .or_else(|| fit_within(max_target_bounds.space_within(&viewport_bounds), wanted))
