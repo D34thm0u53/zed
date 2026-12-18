@@ -269,7 +269,7 @@ pub fn render_with_documentation_aside(
                 .child(
                     positioned
                         .flex_none()
-                        .min_w(MIN_ASIDE_WIDTH)
+                        .min_w(MIN_ASIDE_WIDTH.to_pixels(ui_font_size))
                         .max_w_full()
                         .child(aside_box.max_h(max_height)),
                 )

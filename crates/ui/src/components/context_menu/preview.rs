@@ -430,9 +430,7 @@ impl MenuPreview {
                                             "Paragraph {paragraph}. Tall asides slide up to stay \
                                              above the menu's bottom, stop at the window's top, \
                                              then extend downward and are clipped at the \
-                                             window's bottom. There is only a very small area \
-                                            in the preview that is close enough to the top of \
-                                            the clicakble area that would trigger this"
+                                             window's bottom."
                                         ))
                                     }))
                                     .into_any_element()

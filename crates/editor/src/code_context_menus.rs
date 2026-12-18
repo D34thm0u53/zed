@@ -1317,7 +1317,9 @@ impl CompletionsMenu {
                 .child(
                     multiline_docs
                         .id("multiline_docs")
-                        .px(rems(ui::COMPLETION_ASIDE_X_PADDING.0 / 2.))
+                        .px(ui::COMPLETION_ASIDE_X_PADDING.to_pixels(
+                            theme_settings::ThemeSettings::get_global(cx).ui_font_size(cx),
+                        ) / 2.)
                         .max_w(max_size.width)
                         .max_h(max_size.height)
                         .overflow_y_scroll()
@@ -2286,7 +2288,7 @@ impl CodeActionsMenu {
         &mut self,
         max_size: Size<Pixels>,
         window: &mut Window,
-        _cx: &mut Context<Editor>,
+        cx: &mut Context<Editor>,
     ) -> Option<AnyElement> {
         let Some(action) = self.actions.get(self.selected_item) else {
             return None;
@@ -2315,7 +2317,9 @@ impl CodeActionsMenu {
                     div()
                         .child(label)
                         .id("code_actions_menu_extended")
-                        .px(rems(ui::COMPLETION_ASIDE_X_PADDING.0 / 2.))
+                        .px(ui::COMPLETION_ASIDE_X_PADDING.to_pixels(
+                            theme_settings::ThemeSettings::get_global(cx).ui_font_size(cx),
+                        ) / 2.)
                         .max_w(max_size.width)
                         .max_h(max_size.height)
                         .occlude(),
