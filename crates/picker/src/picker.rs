@@ -3,7 +3,7 @@ use gpui::Action;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, DismissEvent, EventEmitter, FocusHandle,
     Focusable, ListSizingBehavior, ListState, MouseButton, MouseUpEvent, Pixels, ScrollStrategy,
-    Task, UniformListScrollHandle, Window, actions, canvas, div, list, prelude::*, uniform_list,
+    Task, UniformListScrollHandle, Window, actions, div, list, prelude::*, uniform_list,
 };
 use head::Head;
 use schemars::JsonSchema;
@@ -1295,6 +1295,8 @@ impl<D: PickerDelegate> Picker<D> {
                 ScrollBehavior::PreserveOffset => {}
             },
         }
+        // Indices now refer to different matches, so drop any recorded bounds.
+        self.item_bounds.borrow_mut().clear();
         self.pending_update_matches = None;
         self.update_preview(window, cx);
         cx.notify();
@@ -1410,18 +1412,9 @@ impl<D: PickerDelegate> Picker<D> {
                         .into_any_element()
                 }))
             })
-            .child(
-                canvas(
-                    move |bounds, _window, _cx| {
-                        item_bounds.borrow_mut().insert(ix, bounds);
-                    },
-                    |_bounds, _state, _window, _cx| {},
-                )
-                .size_full()
-                .absolute()
-                .top_0()
-                .left_0(),
-            )
+            .child(ui::bounds_tracker(move |bounds| {
+                item_bounds.borrow_mut().insert(ix, bounds);
+            }))
             .when(!self.delegate.select_on_hover(), |this| {
                 this.on_mouse_down(MouseButton::Left, |_, window, _cx| {
                     window.prevent_default();
@@ -1865,6 +1858,46 @@ mod tests {
                 assert_eq!(picker.delegate.confirmations, vec![(2, secondary)]);
             });
         }
+    }
+
+    #[gpui::test]
+    async fn test_item_bounds_drop_items_that_are_no_longer_painted(cx: &mut TestAppContext) {
+        init_test(cx);
+
+        let (picker, cx) = cx.add_window_view(|window, cx| {
+            Picker::uniform_list(TestDelegate::new(vec![true; 5]), window, cx)
+        });
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        let painted = |picker: &gpui::Entity<Picker<TestDelegate>>,
+                       cx: &mut gpui::VisualTestContext| {
+            picker.read_with(cx, |picker, _| {
+                let mut indices = picker
+                    .item_bounds
+                    .borrow()
+                    .keys()
+                    .copied()
+                    .collect::<Vec<_>>();
+                indices.sort();
+                indices
+            })
+        };
+
+        draw(cx);
+        assert_eq!(painted(&picker, cx), vec![0, 1, 2, 3, 4]);
+
+        picker.update_in(cx, |picker, window, cx| {
+            picker.delegate.items.truncate(2);
+            picker.update_matches(String::new(), window, cx);
+            assert!(
+                picker.item_bounds.borrow().is_empty(),
+                "updating matches should forget bounds recorded for the old matches"
+            );
+        });
+        draw(cx);
+        assert_eq!(painted(&picker, cx), vec![0, 1]);
     }
 
     #[gpui::test]
