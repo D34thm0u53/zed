@@ -18,10 +18,11 @@ enum Example {
     Nested,
     Content,
     Placement,
+    DocumentationAsides,
 }
 
 impl Example {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Standard,
         Self::Persistent,
         Self::Submenu,
@@ -30,6 +31,7 @@ impl Example {
         Self::Nested,
         Self::Content,
         Self::Placement,
+        Self::DocumentationAsides,
     ];
 
     fn title(self) -> &'static str {
@@ -42,6 +44,7 @@ impl Example {
             Self::Nested => "Nested menus",
             Self::Content => "Content, width, and spacing",
             Self::Placement => "Placement and right-click menus",
+            Self::DocumentationAsides => "Documentation aside placement",
         }
     }
 }
@@ -397,6 +400,78 @@ impl MenuPreview {
                     }
                 })
                 .entry("Last command", None, Self::handler(preview, |_| {})),
+            Example::DocumentationAsides => {
+                let aside_entry =
+                    |label: &'static str, side: DocumentationSide, text: &'static str| {
+                        ContextMenuEntry::new(label)
+                            .documentation_aside(side, move |_| Label::new(text).into_any_element())
+                            .handler(Self::handler(preview, |_| {}))
+                    };
+                menu.header("Preferred side")
+                    .item(aside_entry(
+                        "Prefers the right",
+                        DocumentationSide::Right,
+                        "This aside prefers the right side of the menu. Open the menu near the \
+                         right edge of the window to see whether it stays visible.",
+                    ))
+                    .item(aside_entry(
+                        "Prefers the left",
+                        DocumentationSide::Left,
+                        "This aside prefers the left side of the menu. Open the menu near the \
+                         left edge of the window to see whether it stays visible.",
+                    ))
+                    .item(
+                        ContextMenuEntry::new("Long documentation")
+                            .documentation_aside(DocumentationSide::Right, |_| {
+                                v_flex()
+                                    .gap_2()
+                                    .children((1..=24).map(|paragraph| {
+                                        Label::new(format!(
+                                            "Paragraph {paragraph}. A long description, to show \
+                                             how tall asides fit against the window's top and \
+                                             bottom, and whether they move the menu."
+                                        ))
+                                    }))
+                                    .into_any_element()
+                            })
+                            .handler(Self::handler(preview, |_| {})),
+                    )
+                    .item(
+                        ContextMenuEntry::new("Disabled with documentation")
+                            .disabled(true)
+                            .documentation_aside(DocumentationSide::Left, |_| {
+                                Label::new("Unavailable, but still explains why.")
+                                    .into_any_element()
+                            }),
+                    )
+                    .separator()
+                    .submenu("Submenu with asides", {
+                        let preview = preview.clone();
+                        move |menu, _, _| {
+                            let aside_entry =
+                                |label: &'static str,
+                                 side: DocumentationSide,
+                                 text: &'static str| {
+                                    ContextMenuEntry::new(label)
+                                        .documentation_aside(side, move |_| {
+                                            Label::new(text).into_any_element()
+                                        })
+                                        .handler(Self::handler(&preview, |_| {}))
+                                };
+                            menu.item(aside_entry(
+                                "Prefers the left",
+                                DocumentationSide::Left,
+                                "A submenu aside that prefers the left, where the parent \
+                                 menu usually is.",
+                            ))
+                            .item(aside_entry(
+                                "Prefers the right",
+                                DocumentationSide::Right,
+                                "A submenu aside that prefers the right.",
+                            ))
+                        }
+                    })
+            }
         }
     }
 
@@ -418,6 +493,8 @@ impl MenuPreview {
                     .anchor(anchor)
                     .attach(match anchor {
                         Anchor::TopRight => Anchor::BottomRight,
+                        Anchor::BottomLeft => Anchor::TopLeft,
+                        Anchor::BottomRight => Anchor::TopRight,
                         _ => Anchor::BottomLeft,
                     })
                     .menu(move |window, cx| {
@@ -494,6 +571,47 @@ impl Render for MenuPreview {
                             .menu(move |window, cx| {
                                 Self::open_menu(&preview, ListItemSpacing::Dense, None, window, cx)
                             }),
+                    )
+                    .into_any_element()
+            }
+            Example::DocumentationAsides => {
+                let corner = |label, anchor, cx: &Context<Self>| {
+                    Self::trigger(label, ListItemSpacing::Dense, None, anchor, cx)
+                };
+                let preview = cx.entity();
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(corner("Top left", Anchor::TopLeft, cx))
+                            .child(corner("Top right", Anchor::TopRight, cx)),
+                    )
+                    .child(
+                        right_click_menu("documentation-aside-surface")
+                            .trigger(|_, _, cx| {
+                                v_flex()
+                                    .w_full()
+                                    .h(px(320.))
+                                    .items_center()
+                                    .justify_center()
+                                    .border_1()
+                                    .border_color(cx.theme().colors().border)
+                                    .rounded_md()
+                                    .child(
+                                        Label::new("Right-click anywhere here").color(Color::Muted),
+                                    )
+                            })
+                            .menu(move |window, cx| {
+                                Self::open_menu(&preview, ListItemSpacing::Dense, None, window, cx)
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(corner("Bottom left", Anchor::BottomLeft, cx))
+                            .child(corner("Bottom right", Anchor::BottomRight, cx)),
                     )
                     .into_any_element()
             }
@@ -578,6 +696,7 @@ mod tests {
             let trigger = match example {
                 Example::Content => "Dense · automatic width",
                 Example::Placement => "Left edge",
+                Example::DocumentationAsides => "Top left",
                 _ => "Open menu",
             };
 
